@@ -111,6 +111,18 @@ function doGet(e) {
       }
     }
 
+    // 8. Tarik Kehadiran dari Sheet Presensi lewat link / web
+    if (action === "tarik_presensi") {
+      tarikKehadiranPresensi();
+      return responseJSON({ result: "success", message: "Sinkronisasi kehadiran dari Sheet Presensi berhasil!" });
+    }
+
+    // 9. Reset Kehadiran Guru ke 0
+    if (action === "reset_presensi") {
+      resetKehadiranNol();
+      return responseJSON({ result: "success", message: "Seluruh kehadiran guru berhasil di-reset ke 0 hari!" });
+    }
+
     return responseJSON({ result: "error", message: "Aksi GET tidak dikenali: " + action });
   } catch (err) {
     return responseJSON({ result: "error", message: err.toString() });
@@ -2099,34 +2111,47 @@ function tarikKehadiranPresensi() {
   const sMasterGaji = ss.getSheetByName("Master_Gaji");
 
   if (!sPresensi) {
-    SpreadsheetApp.getUi().alert(
-      "Sheet 'Presensi' Belum Ditemukan ⚠️\n\n" +
-      "Silakan buat Sheet baru bernama 'Presensi' di spreadsheet ini, " +
-      "lalu tempelkan (paste) seluruh data presensi pengajar Anda di sheet tersebut."
-    );
+    try {
+      SpreadsheetApp.getUi().alert(
+        "Sheet 'Presensi' Belum Ditemukan ⚠️\n\n" +
+        "Silakan buat Sheet baru bernama 'Presensi' di spreadsheet ini, " +
+        "lalu tempelkan (paste) seluruh data presensi pengajar Anda di sheet tersebut."
+      );
+    } catch(e) {}
     return;
   }
 
   if (!sMasterGaji || sMasterGaji.getLastRow() < 2) {
-    SpreadsheetApp.getUi().alert("Sheet 'Master_Gaji' belum siap. Jalankan 'Urutkan Ulang Nomor Kode Guru' terlebih dahulu.");
+    try {
+      SpreadsheetApp.getUi().alert("Sheet 'Master_Gaji' belum siap. Jalankan 'Urutkan Ulang Nomor Kode Guru' terlebih dahulu.");
+    } catch(e) {}
     return;
   }
 
   // Ambil pemetaan kehadiran dari Sheet Presensi
   const attendanceMap = parseSheetPresensi(sPresensi);
   const foundNames = Object.keys(attendanceMap);
+  const lastRowGaji = sMasterGaji.getLastRow();
 
+  // Jika Sheet Presensi kosong atau data kehadiran dihapus:
+  // Otomatis reset seluruh kehadiran di Master_Gaji (Kolom R) menjadi 0
   if (foundNames.length === 0) {
-    SpreadsheetApp.getUi().alert(
-      "Data Presensi Tidak Dikenali ⚠️\n\n" +
-      "Tidak ditemukan data kehadiran di sheet 'Presensi'. " +
-      "Pastikan tabel presensi memiliki kolom 'TOTAL KEHADIRAN' dengan angka jumlah kehadiran di bawahnya."
-    );
+    if (lastRowGaji >= 2) {
+      const zeroVals = Array(lastRowGaji - 1).fill([0]);
+      sMasterGaji.getRange(2, 18, lastRowGaji - 1, 1).setValues(zeroVals);
+    }
+    sinkronkanMasterGaji();
+    try {
+      SpreadsheetApp.getActiveSpreadsheet().toast(
+        "Data di Sheet Presensi kosong. Seluruh kehadiran guru di Master_Gaji & Slip Gaji telah di-reset ke 0 hari.",
+        "Kehadiran Direset ke 0 🟢",
+        5
+      );
+    } catch(e) {}
     return;
   }
 
   // Update Kolom R di Master_Gaji
-  const lastRowGaji = sMasterGaji.getLastRow();
   const gajiData = sMasterGaji.getRange(2, 1, lastRowGaji - 1, 18).getValues();
   let updatedCount = 0;
 
@@ -2144,11 +2169,13 @@ function tarikKehadiranPresensi() {
   // Perbarui rumus dan sinkronkan Ujian & KBM otomatis
   sinkronkanMasterGaji();
 
-  SpreadsheetApp.getActiveSpreadsheet().toast(
-    "Berhasil memperbarui kehadiran " + updatedCount + " guru dari Sheet Presensi! Tunjangan transport otomatis terhitung di Kolom I.",
-    "Sukses 🟢",
-    6
-  );
+  try {
+    SpreadsheetApp.getActiveSpreadsheet().toast(
+      "Berhasil memperbarui kehadiran " + updatedCount + " guru dari Sheet Presensi! Tunjangan transport otomatis terhitung di Kolom I.",
+      "Sukses 🟢",
+      6
+    );
+  } catch(e) {}
 }
 
 /**
@@ -2359,16 +2386,56 @@ function tutupBukuBulanan() {
 }
 
 /**
+ * Mereset seluruh kehadiran guru di Master_Gaji ke 0 hari
+ * Otomatis memperbarui Tunjangan Konsumsi Transport di Master_Gaji dan Slip_Gaji menjadi 0
+ */
+function resetKehadiranNol() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sMasterGaji = ss.getSheetByName("Master_Gaji");
+  if (!sMasterGaji || sMasterGaji.getLastRow() < 2) return;
+
+  const lastRowGaji = sMasterGaji.getLastRow();
+  const zeroVals = Array(lastRowGaji - 1).fill([0]);
+  sMasterGaji.getRange(2, 18, lastRowGaji - 1, 1).setValues(zeroVals);
+
+  sinkronkanMasterGaji();
+
+  try {
+    SpreadsheetApp.getActiveSpreadsheet().toast(
+      "Seluruh kehadiran guru berhasil di-reset ke 0 hari! Tunjangan transport di Slip Gaji kini Rp 0.",
+      "Reset Berhasil 🟢",
+      5
+    );
+  } catch (e) {}
+}
+
+/**
+ * Pemicu otomatis (Simple Trigger) saat spreadsheet diedit:
+ * Jika pengguna mengedit, menempelkan, atau menghapus data di Sheet 'Presensi',
+ * otomatis menyinkronkan kehadiran ke Master_Gaji dan Slip_Gaji tanpa harus klik menu.
+ */
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    const sheet = e.range.getSheet();
+    if (sheet && sheet.getName() === "Presensi") {
+      tarikKehadiranPresensi();
+    }
+  } catch (err) {}
+}
+
+/**
  * Menu otomatis di Google Spreadsheet: memudahkan admin menjalankan fungsi tanpa buka Apps Script
  */
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("📋 SiRekap")
-    .addItem("🖨️ Inisialisasi Ulang Desain Slip Gaji (Reset Layout)", "setupSlipGaji")
-    .addItem("⚙️ Siapkan Sheet Tarif (Tabel Pengaturan)", "setupSheetTarif")
-    .addItem("🔢 Urutkan Ulang Nomor Kode Guru (Otomatis)", "urutkanUlangKodeGuru")
     .addItem("📥 Tarik Kehadiran dari Sheet Presensi", "tarikKehadiranPresensi")
+    .addItem("🗑️ Reset Kehadiran ke 0 Hari (Kosongkan)", "resetKehadiranNol")
     .addItem("🔄 Perbarui Rumus Slip Gaji & Sinkronkan Ujian", "sinkronkanMasterGaji")
+    .addItem("🔢 Urutkan Ulang Nomor Kode Guru (Otomatis)", "urutkanUlangKodeGuru")
+    .addItem("⚙️ Siapkan Sheet Tarif (Tabel Pengaturan)", "setupSheetTarif")
+    .addItem("🖨️ Inisialisasi Ulang Desain Slip Gaji (Reset Layout)", "setupSlipGaji")
     .addSeparator()
     .addItem("📦 Tutup Buku & Arsipkan Data Bulanan (Bulan Baru)", "tutupBukuBulanan")
     .addToUi();

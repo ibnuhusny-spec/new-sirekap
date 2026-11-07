@@ -1179,14 +1179,19 @@
                 <div style="text-align:left; margin-bottom:15px;">
                     <label>URL Web App Google Apps Script</label>
                     <input type="text" id="custom-api-url" placeholder="https://script.google.com/macros/s/.../exec" style="font-size:0.88rem;">
-                    <p style="color:#64748b; margin-top:-8px; margin-bottom:14px; font-size:0.75rem;">Kosongkan jika ingin kembali ke URL bawaan sistem.</p>
+                    <p style="color:#64748b; margin-top:-8px; margin-bottom:14px; font-size:0.75rem;">
+                        ⚠️ Wajib berakhiran <b>/exec</b> dan di Apps Script opsi "Siapa yang memiliki akses" harus diset <b>Siapa saja (Anyone)</b>.
+                    </p>
                     <label>Link Google Spreadsheet (Database)</label>
                     <input type="text" id="custom-sheet-url" placeholder="https://docs.google.com/spreadsheets/d/..." style="font-size:0.88rem;">
                     <p style="color:#64748b; margin-top:-8px; margin-bottom:14px; font-size:0.75rem;">Untuk mengaktifkan tombol pintasan "Buka Spreadsheet" di dashboard.</p>
                 </div>
+                <div id="server-test-result" class="hidden" style="margin-bottom:15px; padding:12px; border-radius:10px; font-size:0.85rem; text-align:left; line-height:1.5;"></div>
                 <div style="display:flex; gap:10px; margin-top:15px; flex-wrap:wrap;">
-                    <button class="btn-3d btn-primary click-sound" style="flex:1;" onclick="saveServerSettings()">💾 Simpan Pengaturan</button>
-                    <button class="btn-3d btn-white click-sound" style="width:auto; padding:12px 20px;" onclick="switchView('dashboard')">Batal</button>
+                    <button type="button" class="btn-3d btn-primary click-sound" style="flex:1;" onclick="saveServerSettings()">💾 Simpan Pengaturan</button>
+                    <button type="button" class="btn-3d btn-cyan click-sound" style="width:auto; padding:12px 18px;" onclick="testServerConnection()">⚡ Tes Koneksi</button>
+                    <button type="button" class="btn-3d btn-warning click-sound" style="width:auto; padding:12px 18px;" onclick="resetServerSettings()">🔄 Reset Default</button>
+                    <button type="button" class="btn-3d btn-white click-sound" style="width:auto; padding:12px 20px;" onclick="switchView('dashboard')">Batal</button>
                 </div>
             </div>
         </div>
@@ -1624,9 +1629,92 @@
         function closeServerSettings() { 
             switchView('dashboard'); 
         }
+
+        function testServerConnection() {
+            const inputEl = document.getElementById('custom-api-url');
+            const resEl = document.getElementById('server-test-result');
+            let targetUrl = inputEl.value.trim() || DEFAULT_API_URL;
+
+            resEl.classList.remove('hidden');
+            resEl.style.background = 'rgba(56, 189, 248, 0.1)';
+            resEl.style.border = '1px solid #38bdf8';
+            resEl.style.color = '#38bdf8';
+            resEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menguji koneksi ke server Google...';
+
+            if (targetUrl.includes('docs.google.com/spreadsheets')) {
+                resEl.style.background = 'rgba(239, 68, 68, 0.1)';
+                resEl.style.border = '1px solid #ef4444';
+                resEl.style.color = '#f87171';
+                resEl.innerHTML = '❌ <b>SALAH LINK:</b> Link ini adalah link Google Spreadsheet! Pindahkan link ini ke kolom bawah (Link Google Spreadsheet), dan masukkan link Web App Apps Script (berakhiran <code>/exec</code>) di kolom atas.';
+                return;
+            }
+
+            if (!targetUrl.startsWith('https://script.google.com')) {
+                resEl.style.background = 'rgba(239, 68, 68, 0.1)';
+                resEl.style.border = '1px solid #ef4444';
+                resEl.style.color = '#f87171';
+                resEl.innerHTML = '❌ <b>URL TIDAK VALID:</b> URL Web App harus diawali dengan <code>https://script.google.com/macros/s/.../exec</code>.';
+                return;
+            }
+
+            if (!targetUrl.endsWith('/exec')) {
+                resEl.style.background = 'rgba(245, 158, 11, 0.1)';
+                resEl.style.border = '1px solid #f59e0b';
+                resEl.style.color = '#fbbf24';
+                resEl.innerHTML = '⚠️ <b>PERINGATAN:</b> URL tidak berakhiran <code>/exec</code>. Pastikan Anda mengambil link dari menu <b>Deploy > Kelola Deployment > URL Web App</b> (bukan link editor /edit atau /dev).';
+            }
+
+            fetch(targetUrl + (targetUrl.includes('?') ? '&' : '?') + 'action=ping')
+            .then(r => r.json())
+            .then(d => {
+                if (d.result === 'success') {
+                    resEl.style.background = 'rgba(34, 197, 94, 0.1)';
+                    resEl.style.border = '1px solid #22c55e';
+                    resEl.style.color = '#4ade80';
+                    resEl.innerHTML = `✅ <b>KONEKSI BERHASIL!</b> Server SiRekap online.<br><small style="color:#94a3b8;">${escapeHTML(d.message || '')} (${escapeHTML(d.timestamp || '')})</small>`;
+                    document.getElementById('status-koneksi').textContent = "🟢 Online";
+                } else {
+                    resEl.style.background = 'rgba(245, 158, 11, 0.1)';
+                    resEl.style.border = '1px solid #f59e0b';
+                    resEl.style.color = '#fbbf24';
+                    resEl.innerHTML = `⚠️ <b>Server merespon:</b> ${escapeHTML(d.message || JSON.stringify(d))}`;
+                }
+            })
+            .catch(() => {
+                resEl.style.background = 'rgba(239, 68, 68, 0.1)';
+                resEl.style.border = '1px solid #ef4444';
+                resEl.style.color = '#f87171';
+                resEl.innerHTML = `❌ <b>GAGAL KONEKSI (403 Forbidden / CORS Blocked):</b><br>
+                Google memblokir akses ke Apps Script ini. Penyebab utama:<br>
+                1. <b>Izin Akses di Apps Script belum dibuka</b>: Buka Apps Script > <b>Deploy</b> > <b>Kelola Deployment</b> > Edit > Ubah <i>"Siapa yang memiliki akses" (Who has access)</i> menjadi <b>"Siapa saja" (Anyone)</b> lalu Deploy ulang.<br>
+                2. <i>Execute as</i> harus diset ke <b>"Saya (email Anda)"</b>.`;
+                document.getElementById('status-koneksi').textContent = "🔴 Akses Ditolak";
+            });
+        }
+
+        function resetServerSettings() {
+            if(!confirm("Kembalikan pengaturan Server API dan Link Spreadsheet ke bawaan sistem?")) return;
+            localStorage.removeItem('sirekap_custom_api_url');
+            localStorage.removeItem('sirekap_custom_sheet_url');
+            API_URL = DEFAULT_API_URL;
+            SHEET_URL = "";
+            document.getElementById('custom-api-url').value = '';
+            document.getElementById('custom-sheet-url').value = '';
+            document.getElementById('server-test-result').classList.add('hidden');
+            updateSpreadsheetButton();
+            showNotif("Pengaturan Server Direset ke Default! 🔄");
+            testServerConnection();
+        }
+
         function saveServerSettings() {
-            const newApi = document.getElementById('custom-api-url').value.trim();
+            let newApi = document.getElementById('custom-api-url').value.trim();
             const newSheet = document.getElementById('custom-sheet-url').value.trim();
+
+            if (newApi.includes('docs.google.com/spreadsheets')) {
+                alert("⚠️ Link yang Anda masukkan di kolom Web App adalah link Google Spreadsheet!\n\nLink Spreadsheet harus dimasukkan ke kolom 'Link Google Spreadsheet (Database)'.");
+                return;
+            }
+
             if(newApi) {
                 localStorage.setItem('sirekap_custom_api_url', newApi);
                 API_URL = newApi;
@@ -1644,7 +1732,7 @@
             updateSpreadsheetButton();
             showNotif("Pengaturan Server Disimpan! ✅");
             switchView('dashboard');
-            syncMaster(false);
+            syncMaster(true);
             fetchData();
         }
         function updateSpreadsheetButton() {
@@ -1822,6 +1910,7 @@
             if(API_URL === "ISI_DENGAN_LINK_APPS_SCRIPT_ANDA_DISINI") return;
             fetch(API_URL+"?action=get_master").then(r=>r.json()).then(d=>{
                 if(d.result==='success'){ 
+                    document.getElementById('status-koneksi').textContent = "🟢 Online";
                     if(d.teachers && d.teachers.length) MASTER.guru = d.teachers; 
                     if(d.subjects && d.subjects.length) MASTER.mapel = d.subjects; 
                     if(d.classes && d.classes.length) MASTER.kelas = d.classes; 
@@ -1834,8 +1923,13 @@
                     }
                     if(currentMasterType && !document.getElementById('view-master').classList.contains('hidden')) renderMaster(currentMasterType); 
                     if(showNotifParam) showNotif("Data Master & Tarif Diperbarui ✅"); 
+                } else {
+                    document.getElementById('status-koneksi').textContent = "🔴 Akses Ditolak";
                 }
-            }).catch(e => console.log("Gagal sync master"));
+            }).catch(e => {
+                console.log("Gagal sync master", e);
+                document.getElementById('status-koneksi').textContent = "🔴 Akses Ditolak";
+            });
         }
 
         function renderMaster(type) {
@@ -2028,7 +2122,7 @@
                 }
             }).catch(() => { 
                 const tb = document.querySelector('#dash-table-kbm tbody');
-                if(tb) tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 20px; color: #ef4444;">Gagal memuat data dari server</td></tr>'; 
+                if(tb) tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 25px; color: #ef4444;"><i class="fas fa-exclamation-triangle" style="font-size:1.5rem; display:block; margin-bottom:8px;"></i><b>Gagal memuat data dari server</b><br><small style="color:#94a3b8; display:block; margin-top:4px;">Google memblokir koneksi (403 Forbidden). Pastikan di Apps Script opsi "Siapa yang memiliki akses" diatur ke "Siapa saja" (Anyone).</small><button onclick="openServerSettings()" class="btn-3d btn-cyan" style="margin-top:12px; width:auto; padding:6px 16px; font-size:0.8rem;">⚙️ Periksa Server API</button></td></tr>'; 
             });
             
             fetch(API_URL + "?action=read_ujian" + adminQuery).then(r=>r.json()).then(d=>{ 
@@ -2049,7 +2143,7 @@
                 }
             }).catch(() => { 
                 const tb = document.querySelector('#dash-table-ujian tbody');
-                if(tb) tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 20px; color: #ef4444;">Gagal memuat data dari server</td></tr>'; 
+                if(tb) tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 25px; color: #ef4444;"><i class="fas fa-exclamation-triangle" style="font-size:1.5rem; display:block; margin-bottom:8px;"></i><b>Gagal memuat data dari server</b><br><small style="color:#94a3b8; display:block; margin-top:4px;">Google memblokir koneksi (403 Forbidden). Pastikan di Apps Script opsi "Siapa yang memiliki akses" diatur ke "Siapa saja" (Anyone).</small></td></tr>'; 
             });
         }
         

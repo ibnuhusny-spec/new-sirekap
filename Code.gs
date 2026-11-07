@@ -520,6 +520,9 @@ function saveMasterData(teachersJSON, subjectsJSON, classesJSON) {
   if (guruRows.length > 0) sheet.getRange(2, 1, guruRows.length, 3).setValues(guruRows);
   if (subjects.length > 0) sheet.getRange(2, 5, subjects.length, 1).setValues(subjects.map(s => [s]));
   if (classes.length > 0) sheet.getRange(2, 7, classes.length, 1).setValues(classes.map(c => [c]));
+
+  // Otomatis sinkronkan daftar guru baru ke Sheet Master_Gaji & perbarui rumus Slip Gaji
+  sinkronkanMasterGaji();
 }
 
 /**
@@ -1603,7 +1606,9 @@ function urutkanUlangKodeGuru() {
     "muh. sofyan asnur",
     "muhammad fikri haekal",
     "munadil amri",
-    "fuad"
+    "fuad",
+    "muqayyim arham",
+    "muqayyim"
   ];
 
   // Daftar urutan resmi Guru Putri (Akhwat)
@@ -1632,11 +1637,16 @@ function urutkanUlangKodeGuru() {
     "dhea rahmiyanti"
   ];
 
-  function cekApakahPutra(name) {
+  function cekApakahPutra(name, oldCode) {
     const n = name.toLowerCase().trim();
     for (let p of LIST_PUTRA) {
       if (n.indexOf(p) !== -1) return true;
     }
+    for (let pu of LIST_PUTRI) {
+      if (n.indexOf(pu) !== -1) return false;
+    }
+    const num = parseInt(oldCode, 10);
+    if (!isNaN(num) && num >= 1 && num <= 20) return true;
     return false;
   }
 
@@ -1651,7 +1661,7 @@ function urutkanUlangKodeGuru() {
     // Abaikan baris kosong atau guru yang sudah ditandai keluar
     if (!name || name.toLowerCase().indexOf("[keluar]") !== -1) continue;
 
-    if (cekApakahPutra(name)) {
+    if (cekApakahPutra(name, rawOldCode)) {
       putraList.push({ oldCode: rawOldCode, name: name, pin: pin });
     } else {
       putriList.push({ oldCode: rawOldCode, name: name, pin: pin });

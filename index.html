@@ -1499,19 +1499,19 @@
             btn.textContent = "Memverifikasi...";
             btn.disabled = true;
 
-            const tryPostLogin = async (baseUrl) => {
+            const tryPostLogin = async (baseUrl, ms = 9000) => {
                 const fd = new FormData();
                 fd.append('action', 'login_guru');
                 fd.append('guru', nama);
                 fd.append('pin', pin);
-                const r = await fetchWithTimeout(baseUrl, { method: 'POST', body: fd }, 22000);
+                const r = await fetchWithTimeout(baseUrl, { method: 'POST', body: fd }, ms);
                 return r.json();
             };
 
-            const tryGetLogin = async (baseUrl) => {
+            const tryGetLogin = async (baseUrl, ms = 12000) => {
                 const sep = baseUrl.includes('?') ? '&' : '?';
                 const q = `${sep}action=read&type=harian&guru=${encodeURIComponent(nama)}&pin=${encodeURIComponent(pin)}`;
-                const r = await fetchWithTimeout(baseUrl + q, {}, 22000);
+                const r = await fetchWithTimeout(baseUrl + q, {}, ms);
                 return r.json();
             };
 
@@ -1520,18 +1520,18 @@
             let usedDefaultFallback = false;
             try {
                 try {
-                    data = await tryPostLogin(API_URL);
+                    data = await tryPostLogin(API_URL, 9000);
                 } catch (errPost) {
                     lastErr = errPost;
                     btn.textContent = "Mencoba jalur cadangan...";
                     try {
-                        data = await tryGetLogin(API_URL);
+                        data = await tryGetLogin(API_URL, 12000);
                     } catch (errGet) {
                         lastErr = errGet;
-                        if (API_URL !== DEFAULT_API_URL) {
-                            data = await tryGetLogin(DEFAULT_API_URL);
-                            usedDefaultFallback = true;
-                        }
+                        btn.textContent = "Menghubungkan ulang...";
+                        const retryUrl = (API_URL !== DEFAULT_API_URL) ? DEFAULT_API_URL : API_URL;
+                        data = await tryPostLogin(retryUrl, 15000);
+                        if (API_URL !== DEFAULT_API_URL) usedDefaultFallback = true;
                     }
                 }
 
@@ -1981,9 +1981,9 @@
             });
         }
 
-        function syncMaster(showNotifParam = false) {
+        function syncMaster(showNotifParam = false, retryOnce = true) {
             if(API_URL === "ISI_DENGAN_LINK_APPS_SCRIPT_ANDA_DISINI") return;
-            fetchWithTimeout(API_URL+"?action=get_master", {}, 25000).then(r=>r.json()).then(d=>{
+            fetchWithTimeout(API_URL+"?action=get_master", {}, 12000).then(r=>r.json()).then(d=>{
                 if(d.result==='success'){ 
                     document.getElementById('status-koneksi').textContent = "🟢 Online";
                     if(d.teachers && d.teachers.length) MASTER.guru = d.teachers; 
@@ -2002,6 +2002,10 @@
                     document.getElementById('status-koneksi').textContent = "🔴 Akses Ditolak";
                 }
             }).catch(e => {
+                if (retryOnce) {
+                    setTimeout(() => syncMaster(showNotifParam, false), 1200);
+                    return;
+                }
                 console.log("Gagal sync master", e);
                 document.getElementById('status-koneksi').textContent = (e && e.name === 'AbortError')
                     ? "🟡 Koneksi Lambat"

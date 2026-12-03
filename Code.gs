@@ -440,9 +440,12 @@ function validasiGuru(namaLengkap, pin) {
     const formattedKode = rawKode ? (rawKode.length === 1 ? "0" + rawKode : rawKode) : "";
     const combined = (formattedKode ? formattedKode + " " : "") + rawNama;
 
+    const isPinMatch = (dbPin === pinClean) ||
+      (/^\d{5}$/.test(dbPin) && /^\d{6}$/.test(pinClean) && ("0" + dbPin) === pinClean);
+
     if (
       (rawNama.toLowerCase() === targetClean || combined.toLowerCase() === targetClean) &&
-      dbPin === pinClean
+      isPinMatch
     ) {
       return true;
     }
@@ -525,7 +528,10 @@ function saveMasterData(teachersJSON, subjectsJSON, classesJSON) {
     return [code, name, pin];
   });
 
-  if (guruRows.length > 0) sheet.getRange(2, 1, guruRows.length, 3).setValues(guruRows);
+  if (guruRows.length > 0) {
+    sheet.getRange(2, 3, guruRows.length, 1).setNumberFormat("@");
+    sheet.getRange(2, 1, guruRows.length, 3).setValues(guruRows);
+  }
   if (subjects.length > 0) sheet.getRange(2, 5, subjects.length, 1).setValues(subjects.map(s => [s]));
   if (classes.length > 0) sheet.getRange(2, 7, classes.length, 1).setValues(classes.map(c => [c]));
 

@@ -1661,6 +1661,12 @@
             localStorage.removeItem('sirekap_role');
             localStorage.removeItem('sirekap_active_view');
             localStorage.removeItem('sirekap_active_tab');
+            localStorage.removeItem('sirekap_local_history');
+            myHistoryData = [];
+            const historyListEl = document.getElementById('history-list');
+            if (historyListEl) historyListEl.innerHTML = '<p style="font-size:0.8rem; color:#94a3b8; font-style:italic; text-align:center;">Riwayat akan dimunculkan di sini.</p>';
+            const statsHarianEl = document.getElementById('guru-stats-harian');
+            if (statsHarianEl) statsHarianEl.classList.add('hidden');
 
             ['form','dashboard','master','server','pass'].forEach(i => {
                 const el = document.getElementById('view-' + i);

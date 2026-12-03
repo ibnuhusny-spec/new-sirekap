@@ -1455,7 +1455,37 @@
             input.type = input.type === 'password' ? 'text' : 'password';
         }
 
-        function prosesLoginGuruDialogue() {
+        function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            return fetch(url, { ...options, signal: controller.signal })
+                .finally(() => clearTimeout(timer));
+        }
+
+        function enterGuruApp(nama, pin) {
+            localStorage.setItem('sirekap_logged_in_guru', nama); 
+            localStorage.setItem('sirekap_logged_in_pin', pin);
+            localStorage.setItem('sirekap_role', 'guru');
+            localStorage.removeItem('sirekap_active_view');
+
+            document.getElementById('dialogue-portal').classList.add('hidden');
+            switchView('form');
+            const savedTab = localStorage.getItem('sirekap_active_tab') || 'harian';
+            switchTab(savedTab, true);
+            document.getElementById('guru-nav').classList.remove('hidden');
+            document.getElementById('bottom-nav-guru').classList.remove('hidden');
+            document.getElementById('bottom-nav-admin').classList.add('hidden');
+            document.getElementById('admin-nav').classList.add('hidden');
+            const elNamaLogin = document.getElementById('header-guru-name');
+            if (elNamaLogin) { elNamaLogin.textContent = nama; elNamaLogin.title = nama; }
+            const elPillLogin = document.getElementById('header-user-pill');
+            if (elPillLogin) elPillLogin.title = "Guru Aktif: " + nama;
+            kunciFormGuru(nama);
+            fetchMyHistory();
+            showNotif(`Selamat Datang, ${nama}! 🎉`);
+        }
+
+        async function prosesLoginGuruDialogue() {
             const nama = selectedGuruForDialogue;
             const pin = document.getElementById('dialogue-input-pin').value.trim();
             const btn = document.getElementById('btn-dialogue-login');
@@ -1466,53 +1496,69 @@
             btn.textContent = "Memverifikasi...";
             btn.disabled = true;
 
-            const fd = new FormData();
-            fd.append('action', 'login_guru');
-            fd.append('guru', nama);
-            fd.append('pin', pin);
+            const tryPostLogin = async (baseUrl) => {
+                const fd = new FormData();
+                fd.append('action', 'login_guru');
+                fd.append('guru', nama);
+                fd.append('pin', pin);
+                const r = await fetchWithTimeout(baseUrl, { method: 'POST', body: fd }, 12000);
+                return r.json();
+            };
 
-            fetch(API_URL, { method: 'POST', body: fd })
-            .then(r => r.json())
-            .then(d => {
-                if(d.result === 'success') {
-                    // SIMPAN SESI LOGIN (SEAMLESS AUTO-LOGIN BERIKUTNYA)
-                    localStorage.setItem('sirekap_logged_in_guru', nama); 
-                    localStorage.setItem('sirekap_logged_in_pin', pin);
-                    localStorage.setItem('sirekap_role', 'guru');
-                    localStorage.removeItem('sirekap_active_view');
+            const tryGetLogin = async (baseUrl) => {
+                const sep = baseUrl.includes('?') ? '&' : '?';
+                const q = `${sep}action=read&type=harian&guru=${encodeURIComponent(nama)}&pin=${encodeURIComponent(pin)}`;
+                const r = await fetchWithTimeout(baseUrl + q, {}, 12000);
+                return r.json();
+            };
 
-                    btn.textContent = "Berhasil! Masuk... ✨";
-
-                    setTimeout(() => {
-                        document.getElementById('dialogue-portal').classList.add('hidden');
-                        switchView('form');
-                        const savedTab = localStorage.getItem('sirekap_active_tab') || 'harian';
-                        switchTab(savedTab, true);
-                        document.getElementById('guru-nav').classList.remove('hidden');
-                        document.getElementById('bottom-nav-guru').classList.remove('hidden');
-                        document.getElementById('bottom-nav-admin').classList.add('hidden');
-                        document.getElementById('admin-nav').classList.add('hidden');
-                        const elNamaLogin = document.getElementById('header-guru-name');
-                        if (elNamaLogin) { elNamaLogin.textContent = nama; elNamaLogin.title = nama; }
-                        const elPillLogin = document.getElementById('header-user-pill');
-                        if (elPillLogin) elPillLogin.title = "Guru Aktif: " + nama;
-                        kunciFormGuru(nama);
-                        fetchMyHistory();
-                        showNotif(`Selamat Datang, ${nama}! 🎉`);
-                    }, 400);
-                } else {
-                    alert("PIN Salah atau tidak sesuai ⚠️\n\n" + (d.message || "Silakan hubungi admin sekolah jika lupa PIN."));
+            let data = null;
+            let lastErr = null;
+            try {
+                try {
+                    data = await tryPostLogin(API_URL);
+                } catch (errPost) {
+                    lastErr = errPost;
+                    btn.textContent = "Mencoba jalur cadangan...";
+                    try {
+                        data = await tryGetLogin(API_URL);
+                    } catch (errGet) {
+                        lastErr = errGet;
+                        if (API_URL !== DEFAULT_API_URL) {
+                            data = await tryGetLogin(DEFAULT_API_URL);
+                        }
+                    }
                 }
-            })
-            .catch(e => {
+
+                if (data && data.result === 'success') {
+                    btn.textContent = "Berhasil! Masuk... ✨";
+                    setTimeout(() => {
+                        enterGuruApp(nama, pin);
+                        btn.textContent = "🚀 Masuk ke SiRekap";
+                        btn.disabled = false;
+                    }, 300);
+                    return;
+                }
+
+                if (data && data.result === 'error') {
+                    alert("PIN Salah atau tidak sesuai ⚠️\n\n" + (data.message || "Silakan hubungi admin sekolah jika lupa PIN."));
+                } else {
+                    throw lastErr || new Error("Tidak ada respon valid dari server");
+                }
+            } catch (e) {
                 const resetEl = document.getElementById('dialogue-reset-server');
                 if (resetEl) resetEl.classList.remove('hidden');
-                alert("Gagal menghubungi server. Pastikan koneksi internet aktif.\n\nJika Anda pernah mengubah URL Server API, klik tombol 'Reset Koneksi Server ke Default' di bawah.");
-            })
-            .finally(() => {
-                btn.textContent = "🚀 Masuk ke SiRekap";
-                btn.disabled = false;
-            });
+                const isTimeout = (e && e.name === 'AbortError');
+                alert(
+                    (isTimeout
+                        ? "⏱️ Koneksi ke server Google terlalu lama (Timeout)."
+                        : "❌ Gagal menghubungi server Google.") +
+                    "\n\nTips:\n1. Coba tekan 'Masuk ke SiRekap' sekali lagi atau beralih antara WiFi dan Data Seluler.\n2. Jika sebelumnya pernah ubah Server API, klik 'Reset Koneksi Server ke Default' di bawah."
+                );
+            }
+
+            btn.textContent = "🚀 Masuk ke SiRekap";
+            btn.disabled = false;
         }
 
         function resetServerFromLogin() {
@@ -1552,7 +1598,7 @@
             if(btn) { btn.textContent = "Memverifikasi..."; btn.disabled = true; }
 
             // Verifikasi langsung dengan backend Apps Script
-            fetch(API_URL + "?action=read&admin_pass=" + encodeURIComponent(pass))
+            fetchWithTimeout(API_URL + "?action=read&admin_pass=" + encodeURIComponent(pass), {}, 12000)
             .then(r => r.json())
             .then(d => {
                 if(btn) { btn.textContent = origText; btn.disabled = false; }
@@ -1851,7 +1897,7 @@
             fd.append('admin_pass', getAdminPass());
 
             const tempHistory = {...p}; 
-            fetch(API_URL, {method:'POST', body:fd}).then(r=>r.json()).then(d=>{
+            fetchWithTimeout(API_URL, {method:'POST', body:fd}, 20000).then(r=>r.json()).then(d=>{
                 if(d.result==='success') {
                     showNotif("Data Tersimpan! ✅");
                     myHistoryData.unshift(tempHistory); localStorage.setItem('sirekap_local_history', JSON.stringify(myHistoryData.slice(0, 50))); renderHistory();
@@ -2049,7 +2095,7 @@
             fd.append('teachers', JSON.stringify(MASTER.guru)); 
             fd.append('subjects', JSON.stringify(MASTER.mapel)); 
             fd.append('classes', JSON.stringify(MASTER.kelas)); 
-            fetch(API_URL, {method:'POST', body:fd}).then(r=>r.json()).then(d=>{ if(d.result==='success'){localStorage.setItem('sirekap_master',JSON.stringify(MASTER)); renderDialogueTeacherList(); if(!silent) showNotif("Data Master Tersimpan! ✅"); } else if(!silent) alert("Gagal: " + d.message); }); 
+            fetchWithTimeout(API_URL, {method:'POST', body:fd}, 20000).then(r=>r.json()).then(d=>{ if(d.result==='success'){localStorage.setItem('sirekap_master',JSON.stringify(MASTER)); renderDialogueTeacherList(); if(!silent) showNotif("Data Master Tersimpan! ✅"); } else if(!silent) alert("Gagal: " + d.message); }); 
         }
         
         function escapeHTML(str) { if (!str) return ""; return String(str).replace(/[&<>'"]/g, match => { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'}[match]; }); }
@@ -2327,7 +2373,7 @@
                 fd.append('guru', localStorage.getItem('sirekap_logged_in_guru'));
                 fd.append('pin', localStorage.getItem('sirekap_logged_in_pin'));
 
-                fetch(API_URL, {method:'POST', body:fd}).then(r=>r.json()).then(d=>{ if(d.result==='success') { showNotif("Data Terhapus! 🗑️"); fetchMyHistory(); } else alert("Gagal: " + d.message); });
+                fetchWithTimeout(API_URL, {method:'POST', body:fd}, 20000).then(r=>r.json()).then(d=>{ if(d.result==='success') { showNotif("Data Terhapus! 🗑️"); fetchMyHistory(); } else alert("Gagal: " + d.message); });
             }
         }
 

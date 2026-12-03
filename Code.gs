@@ -31,6 +31,14 @@ function doGet(e) {
       return responseJSON(getMasterData());
     }
 
+    // 1b. Verifikasi Login Guru via GET (cadangan jika POST redirect lambat di browser HP)
+    if (action === "login_guru") {
+      if (validasiGuru(guru, pin)) {
+        return responseJSON({ result: "success", message: "Login Berhasil" });
+      }
+      return responseJSON({ result: "error", message: "Nama Guru atau PIN Keamanan Salah!" });
+    }
+
     // 2. Baca Data KBM (Harian) & Ujian
     if (action === "read") {
       // Jika diakses oleh Guru (Riwayat Pribadi & Akumulasi JP)

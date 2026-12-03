@@ -1102,9 +1102,12 @@
 
                 <!-- RIWAYAT INPUT SAYA -->
                 <div id="my-history" style="margin-top:35px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
                         <h4 style="margin:0; color:#cbd5e1; font-weight:800; font-size:0.95rem;">📜 Riwayat Input Terakhir Saya</h4>
-                        <span style="font-size:0.75rem; color:#64748b;">(Tersinkron dengan Cloud)</span>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span id="history-sync-status" style="font-size:0.75rem; color:#64748b;">(Tersinkron dengan Cloud)</span>
+                            <button type="button" onclick="fetchMyHistory()" class="nav-btn click-sound" style="padding:4px 10px; font-size:0.72rem;" title="Sinkronkan ulang dari Spreadsheet">🔄 Muat Ulang</button>
+                        </div>
                     </div>
                     <div class="history-scroll-box"><div id="history-list"><p style="font-size:0.8rem; color:#94a3b8; font-style:italic; text-align:center;">Riwayat akan dimunculkan di sini.</p></div></div>
                 </div>
@@ -1514,6 +1517,7 @@
 
             let data = null;
             let lastErr = null;
+            let usedDefaultFallback = false;
             try {
                 try {
                     data = await tryPostLogin(API_URL);
@@ -1526,11 +1530,17 @@
                         lastErr = errGet;
                         if (API_URL !== DEFAULT_API_URL) {
                             data = await tryGetLogin(DEFAULT_API_URL);
+                            usedDefaultFallback = true;
                         }
                     }
                 }
 
                 if (data && data.result === 'success') {
+                    if (usedDefaultFallback) {
+                        localStorage.removeItem('sirekap_custom_api_url');
+                        API_URL = DEFAULT_API_URL;
+                        syncMaster(false);
+                    }
                     btn.textContent = "Berhasil! Masuk... ✨";
                     setTimeout(() => {
                         enterGuruApp(nama, pin);
@@ -1967,7 +1977,7 @@
 
         function syncMaster(showNotifParam = false) {
             if(API_URL === "ISI_DENGAN_LINK_APPS_SCRIPT_ANDA_DISINI") return;
-            fetch(API_URL+"?action=get_master").then(r=>r.json()).then(d=>{
+            fetchWithTimeout(API_URL+"?action=get_master", {}, 25000).then(r=>r.json()).then(d=>{
                 if(d.result==='success'){ 
                     document.getElementById('status-koneksi').textContent = "🟢 Online";
                     if(d.teachers && d.teachers.length) MASTER.guru = d.teachers; 
@@ -1987,7 +1997,9 @@
                 }
             }).catch(e => {
                 console.log("Gagal sync master", e);
-                document.getElementById('status-koneksi').textContent = "🔴 Akses Ditolak";
+                document.getElementById('status-koneksi').textContent = (e && e.name === 'AbortError')
+                    ? "🟡 Koneksi Lambat"
+                    : "🔴 Koneksi Gagal";
             });
         }
 
@@ -2153,6 +2165,19 @@
             document.body.removeChild(link);
         }
 
+        function renderDashFetchError(tb, err, showServerBtn = false) {
+            if (!tb) return;
+            const isTimeout = err && err.name === 'AbortError';
+            const title = isTimeout ? 'Koneksi ke server Google terlalu lama (Timeout)' : 'Gagal memuat data dari server';
+            const detail = isTimeout
+                ? 'Rute ke script.google.com sedang lambat. Klik Coba Lagi atau coba ganti WiFi / Data Seluler.'
+                : 'Pastikan URL Server API benar dan di Apps Script akses diatur ke "Siapa saja" (Anyone).';
+            const serverBtnHtml = showServerBtn
+                ? '<button onclick="openServerSettings()" class="btn-3d btn-white" style="width:auto; padding:6px 14px; font-size:0.8rem;">⚙️ Server API</button>'
+                : '';
+            tb.innerHTML = `<tr><td colspan="4" style="text-align:center; padding: 24px; color: #ef4444;"><i class="fas fa-exclamation-triangle" style="font-size:1.5rem; display:block; margin-bottom:8px;"></i><b>${title}</b><br><small style="color:#94a3b8; display:block; margin-top:4px;">${detail}</small><div style="display:flex; justify-content:center; gap:8px; margin-top:12px; flex-wrap:wrap;"><button onclick="fetchData()" class="btn-3d btn-cyan" style="width:auto; padding:6px 16px; font-size:0.8rem;">🔄 Coba Lagi</button>${serverBtnHtml}</div></td></tr>`;
+        }
+
         function fetchData() {
             const adminPass = getAdminPass();
             const adminQuery = "&admin_pass=" + encodeURIComponent(adminPass);
@@ -2162,7 +2187,7 @@
             if (tbKbm) tbKbm.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 20px; color: #94a3b8;"><i class="fas fa-spinner fa-spin"></i> Memuat data KBM...</td></tr>';
             if (tbUjian) tbUjian.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 20px; color: #94a3b8;"><i class="fas fa-spinner fa-spin"></i> Memuat data Ujian...</td></tr>';
 
-            fetch(API_URL + "?action=read" + adminQuery).then(r=>r.json()).then(d=>{ 
+            fetchWithTimeout(API_URL + "?action=read" + adminQuery, {}, 25000).then(r=>r.json()).then(d=>{ 
                 const tb = document.querySelector('#dash-table-kbm tbody'); 
                 if(!tb) return;
                 tb.innerHTML = ''; 
@@ -2179,12 +2204,11 @@
                     dashKBMData = [];
                     tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 20px; color: #94a3b8;">Belum ada data KBM tersimpan</td></tr>'; 
                 }
-            }).catch(() => { 
-                const tb = document.querySelector('#dash-table-kbm tbody');
-                if(tb) tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 25px; color: #ef4444;"><i class="fas fa-exclamation-triangle" style="font-size:1.5rem; display:block; margin-bottom:8px;"></i><b>Gagal memuat data dari server</b><br><small style="color:#94a3b8; display:block; margin-top:4px;">Google memblokir koneksi (403 Forbidden). Pastikan di Apps Script opsi "Siapa yang memiliki akses" diatur ke "Siapa saja" (Anyone).</small><button onclick="openServerSettings()" class="btn-3d btn-cyan" style="margin-top:12px; width:auto; padding:6px 16px; font-size:0.8rem;">⚙️ Periksa Server API</button></td></tr>'; 
+            }).catch((err) => { 
+                renderDashFetchError(document.querySelector('#dash-table-kbm tbody'), err, true);
             });
             
-            fetch(API_URL + "?action=read_ujian" + adminQuery).then(r=>r.json()).then(d=>{ 
+            fetchWithTimeout(API_URL + "?action=read_ujian" + adminQuery, {}, 25000).then(r=>r.json()).then(d=>{ 
                 const tb = document.querySelector('#dash-table-ujian tbody'); 
                 if(!tb) return;
                 tb.innerHTML = ''; 
@@ -2200,9 +2224,8 @@
                     dashUjianData = [];
                     tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 20px; color: #94a3b8;">Belum ada data Ujian tersimpan</td></tr>'; 
                 }
-            }).catch(() => { 
-                const tb = document.querySelector('#dash-table-ujian tbody');
-                if(tb) tb.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 25px; color: #ef4444;"><i class="fas fa-exclamation-triangle" style="font-size:1.5rem; display:block; margin-bottom:8px;"></i><b>Gagal memuat data dari server</b><br><small style="color:#94a3b8; display:block; margin-top:4px;">Google memblokir koneksi (403 Forbidden). Pastikan di Apps Script opsi "Siapa yang memiliki akses" diatur ke "Siapa saja" (Anyone).</small></td></tr>'; 
+            }).catch((err) => { 
+                renderDashFetchError(document.querySelector('#dash-table-ujian tbody'), err, false);
             });
         }
         
@@ -2254,45 +2277,97 @@
             if (!silent) window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         
-        function fetchMyHistory() {
+        async function fetchMyHistory() {
             if(API_URL === "ISI_DENGAN_LINK_APPS_SCRIPT_ANDA_DISINI") return;
             const guruName = document.getElementById('guru').value || document.getElementById('guru_ujian').value;
             const guruPin = localStorage.getItem('sirekap_logged_in_pin');
             if(!guruName || !guruPin) return;
             
+            const statusEl = document.getElementById('history-sync-status');
+            const listEl = document.getElementById('history-list');
+            if (statusEl) { statusEl.textContent = "⏳ Memuat dari Cloud..."; statusEl.style.color = "#38bdf8"; }
+            if (listEl && myHistoryData.length === 0) {
+                listEl.innerHTML = '<p style="font-size:0.8rem; color:#94a3b8; text-align:center;">⏳ Menyinkronkan data dari Spreadsheet...</p>';
+            }
+
             // Mengirim Nama dan PIN untuk menembus Gembok F12 Server
             const secureQuery = "&guru=" + encodeURIComponent(guruName) + "&pin=" + encodeURIComponent(guruPin);
+            const fetchCloudJson = async (url) => {
+                try {
+                    const r = await fetchWithTimeout(url, {}, 25000);
+                    return await r.json();
+                } catch (e1) {
+                    // Coba ulang 1x jika koneksi ke Apps Script tersendat
+                    const r2 = await fetchWithTimeout(url, {}, 25000);
+                    return await r2.json();
+                }
+            };
 
-            Promise.all([
-                fetch(API_URL+"?action=read&type=harian" + secureQuery).then(r=>r.json()).catch(()=>({result:'error'})),
-                fetch(API_URL+"?action=read_ujian&type=ujian" + secureQuery).then(r=>r.json()).catch(()=>({result:'error'}))
-            ]).then(([harian, ujian]) => {
-                let cloudData = [];
-                
-                if(harian && harian.result === 'success' && harian.data) {
-                    harian.data.forEach(d => { cloudData.push({...d, type:'harian', Guru: (d.Kode?d.Kode+' ':'')+d.Nama}); });
+            const [harianRes, ujianRes] = await Promise.allSettled([
+                fetchCloudJson(API_URL + "?action=read&type=harian" + secureQuery),
+                fetchCloudJson(API_URL + "?action=read_ujian&type=ujian" + secureQuery)
+            ]);
+
+            const harian = harianRes.status === 'fulfilled' ? harianRes.value : { result: 'network_error' };
+            const ujian = ujianRes.status === 'fulfilled' ? ujianRes.value : { result: 'network_error' };
+
+            const harianOk = harian && harian.result === 'success' && Array.isArray(harian.data);
+            const ujianOk = ujian && ujian.result === 'success' && Array.isArray(ujian.data);
+
+            if (!harianOk && !ujianOk) {
+                const errMsg = (harian && harian.message) || (ujian && ujian.message) || "Koneksi ke server Google timeout / terputus";
+                if (statusEl) { statusEl.textContent = "⚠️ Gagal sinkron Cloud"; statusEl.style.color = "#f87171"; }
+                try {
+                    const cached = JSON.parse(localStorage.getItem('sirekap_local_history') || '[]');
+                    if (cached.length > 0 && myHistoryData.length === 0) {
+                        myHistoryData = cached;
+                        renderHistory();
+                        calcStats();
+                        return;
+                    }
+                } catch (e) {}
+                if (listEl && myHistoryData.length === 0) {
+                    listEl.innerHTML = `<div style="text-align:center; padding:14px; color:#f87171; font-size:0.82rem;">⚠️ ${escapeHTML(errMsg)}<br><button type="button" onclick="fetchMyHistory()" class="btn-3d btn-cyan" style="margin-top:10px; width:auto; padding:6px 14px; font-size:0.75rem;">🔄 Coba Sinkronkan Lagi</button></div>`;
                 }
-                if(ujian && ujian.result === 'success' && ujian.data) {
-                    ujian.data.forEach(d => { cloudData.push({...d, type:'ujian', Guru: (d.Kode?d.Kode+' ':'')+d.Nama}); });
-                }
-                
-                myHistoryData = cloudData;
-                localStorage.setItem('sirekap_local_history', JSON.stringify(myHistoryData.slice(0,50)));
-                
-                // Menampilkan kembali Riwayat
-                renderHistory();
-                
-                // Menampilkan kembali Total Jam Mengajar Langsung dari Server
-                if (harian && harian.stats) {
-                    document.getElementById('stat-sendiri').textContent = harian.stats.sendiri + " JP"; 
-                    document.getElementById('stat-team').textContent = harian.stats.team + " JP";
-                    const container = document.getElementById('guru-stats-harian');
-                    if (harian.stats.sendiri > 0 || harian.stats.team > 0) container.classList.remove('hidden'); 
-                    else container.classList.add('hidden');
+                return;
+            }
+
+            let cloudData = [];
+            if (harianOk) {
+                harian.data.forEach(d => { cloudData.push({...d, type:'harian', Guru: (d.Kode?d.Kode+' ':'')+d.Nama}); });
+            } else {
+                myHistoryData.filter(d => d.type === 'harian').forEach(d => cloudData.push(d));
+            }
+            if (ujianOk) {
+                ujian.data.forEach(d => { cloudData.push({...d, type:'ujian', Guru: (d.Kode?d.Kode+' ':'')+d.Nama}); });
+            } else {
+                myHistoryData.filter(d => d.type === 'ujian').forEach(d => cloudData.push(d));
+            }
+
+            myHistoryData = cloudData;
+            localStorage.setItem('sirekap_local_history', JSON.stringify(myHistoryData.slice(0, 50)));
+            renderHistory();
+
+            if (statusEl) {
+                if (harianOk && ujianOk) {
+                    statusEl.textContent = "(Tersinkron dengan Cloud ✅)";
+                    statusEl.style.color = "#34d399";
                 } else {
-                    calcStats(); // Cadangan
+                    statusEl.textContent = "(Sinkron sebagian ⚠️)";
+                    statusEl.style.color = "#fbbf24";
                 }
-            }).catch(e => console.log("History fetch error", e));
+            }
+
+            // Menampilkan kembali Total Jam Mengajar Langsung dari Server
+            if (harianOk && harian.stats) {
+                document.getElementById('stat-sendiri').textContent = harian.stats.sendiri + " JP"; 
+                document.getElementById('stat-team').textContent = harian.stats.team + " JP";
+                const container = document.getElementById('guru-stats-harian');
+                if (harian.stats.sendiri > 0 || harian.stats.team > 0) container.classList.remove('hidden'); 
+                else container.classList.add('hidden');
+            } else {
+                calcStats();
+            }
         }
 
         function renderHistory() {

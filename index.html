@@ -1455,7 +1455,7 @@
             input.type = input.type === 'password' ? 'text' : 'password';
         }
 
-        function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+        function fetchWithTimeout(url, options = {}, timeoutMs = 22000) {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
             return fetch(url, { ...options, signal: controller.signal })
@@ -1501,14 +1501,14 @@
                 fd.append('action', 'login_guru');
                 fd.append('guru', nama);
                 fd.append('pin', pin);
-                const r = await fetchWithTimeout(baseUrl, { method: 'POST', body: fd }, 12000);
+                const r = await fetchWithTimeout(baseUrl, { method: 'POST', body: fd }, 22000);
                 return r.json();
             };
 
             const tryGetLogin = async (baseUrl) => {
                 const sep = baseUrl.includes('?') ? '&' : '?';
                 const q = `${sep}action=read&type=harian&guru=${encodeURIComponent(nama)}&pin=${encodeURIComponent(pin)}`;
-                const r = await fetchWithTimeout(baseUrl + q, {}, 12000);
+                const r = await fetchWithTimeout(baseUrl + q, {}, 22000);
                 return r.json();
             };
 
@@ -1598,7 +1598,7 @@
             if(btn) { btn.textContent = "Memverifikasi..."; btn.disabled = true; }
 
             // Verifikasi langsung dengan backend Apps Script
-            fetchWithTimeout(API_URL + "?action=read&admin_pass=" + encodeURIComponent(pass), {}, 12000)
+            fetchWithTimeout(API_URL + "?action=read&admin_pass=" + encodeURIComponent(pass), {}, 22000)
             .then(r => r.json())
             .then(d => {
                 if(btn) { btn.textContent = origText; btn.disabled = false; }
